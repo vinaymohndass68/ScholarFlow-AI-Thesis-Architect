@@ -6,11 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "server": "node --watch server/index.js",
+    "server:start": "node server/index.js"
   },
   "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "groq-sdk": "^1.6.0",
     "lucide-react": "^0.562.0",
-    "@google/genai": "^1.35.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
   },
@@ -19,5 +23,9 @@
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "protobufjs@7.6.6": true
   }
 }

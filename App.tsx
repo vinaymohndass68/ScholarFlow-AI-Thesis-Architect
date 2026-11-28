@@ -1,13 +1,13 @@
-
+﻿
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { 
-  BookOpen, PenTool, Search, Settings, Plus, Save, Sparkles, 
-  CheckCircle2, Circle, Menu, X, ArrowRight, Eye, EyeOff, 
-  GraduationCap, Globe, BookMarked, Trash2, FileJson, 
+import {
+  BookOpen, PenTool, Search, Settings, Plus, Save, Sparkles,
+  CheckCircle2, Circle, Menu, X, ArrowRight, Eye, EyeOff,
+  GraduationCap, Globe, BookMarked, Trash2, FileJson,
   Maximize2, Minimize2, ChevronDown, ChevronUp, Wand2, Loader2, Play, Download, Zap, Clock, Link as LinkIcon, User, Calendar, List, AlertCircle
 } from 'lucide-react';
 import { Thesis, Chapter, Section, AssistantMode, ResearchSource, AcademicLevel, Citation, Footnote } from './types';
-import { generateThesisOutline, researchTopic, refineContent, draftFullSection } from './services/geminiService';
+import { generateThesisOutline, researchTopic, refineContent, draftFullSection } from './services/groqService';
 
 const App: React.FC = () => {
   const [thesis, setThesis] = useState<Thesis | null>(() => {
@@ -38,11 +38,11 @@ const App: React.FC = () => {
     date: ''
   });
 
-  const [newMeta, setNewMeta] = useState<{title: string; field: string; language: string; level: AcademicLevel}>({ 
-    title: '', 
-    field: '', 
-    language: 'English', 
-    level: 'Undergraduate' 
+  const [newMeta, setNewMeta] = useState<{title: string; field: string; language: string; level: AcademicLevel}>({
+    title: '',
+    field: '',
+    language: 'English',
+    level: 'Undergraduate'
   });
 
   const performSave = useCallback(() => {
@@ -61,7 +61,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const interval = setInterval(() => {
       performSave();
-    }, 60000); 
+    }, 60000);
 
     return () => clearInterval(interval);
   }, [performSave]);
@@ -72,7 +72,7 @@ const App: React.FC = () => {
     }
   }, [thesis]);
 
-  const activeSection = useMemo(() => 
+  const activeSection = useMemo(() =>
     thesis?.chapters.flatMap(c => c.sections).find(s => s.id === activeSectionId)
   , [thesis, activeSectionId]);
 
@@ -81,9 +81,9 @@ const App: React.FC = () => {
     const allSections = thesis.chapters.flatMap(c => c.sections);
     const completed = allSections.filter(s => s.content.trim().length > 50).length;
     const words = allSections.reduce((acc, s) => acc + (s.content.trim().split(/\s+/).filter(w => w).length), 0);
-    return { 
+    return {
       percent: Math.round((completed / allSections.length) * 100),
-      words 
+      words
     };
   }, [thesis]);
 
@@ -118,8 +118,8 @@ const App: React.FC = () => {
       setLastSavedAt(new Date());
     } catch (error: any) {
       console.error("Failed to generate outline:", error);
-      setError(error?.message?.includes('429') 
-        ? "API Quota exceeded. Please wait a moment before trying again." 
+      setError(error?.message?.includes('429')
+        ? "API Quota exceeded. Please wait a moment before trying again."
         : "Failed to generate thesis outline. Please try again later.");
     } finally {
       setIsLoading(false);
@@ -134,7 +134,7 @@ const App: React.FC = () => {
         lastModified: Date.now(),
         chapters: prev.chapters.map(ch => ({
           ...ch,
-          sections: ch.sections.map(sec => 
+          sections: ch.sections.map(sec =>
             sec.id === id ? { ...sec, content } : sec
           )
         }))
@@ -144,10 +144,10 @@ const App: React.FC = () => {
 
   const handleAutoDraft = async (sectionId: string) => {
     if (!thesis || isAutoDrafting) return;
-    
+
     const targetSection = thesis.chapters.flatMap(c => c.sections).find(s => s.id === sectionId);
     const targetChapter = thesis.chapters.find(c => c.sections.some(s => s.id === sectionId));
-    
+
     if (!targetSection || !targetChapter) return;
 
     setIsAutoDrafting(sectionId);
@@ -163,12 +163,12 @@ const App: React.FC = () => {
       );
       if (draft) {
         updateSectionContent(sectionId, draft);
-        performSave(); 
+        performSave();
       }
     } catch (error: any) {
       console.error("Drafting failed:", error);
-      setError(error?.message?.includes('429') 
-        ? "Rate limit exceeded. Try drafting again in 1 minute." 
+      setError(error?.message?.includes('429')
+        ? "Rate limit exceeded. Try drafting again in 1 minute."
         : "Drafting failed. The section might be too complex or the service is temporarily busy.");
     } finally {
       setIsAutoDrafting(null);
@@ -177,11 +177,11 @@ const App: React.FC = () => {
 
   const handleDraftAll = async () => {
     if (!thesis || isBulkGenerating) return;
-    
+
     setIsBulkGenerating(true);
     setError(null);
     const sectionsToDraft = thesis.chapters.flatMap(c => c.sections).filter(s => s.content.trim().length < 50);
-    
+
     for (const section of sectionsToDraft) {
       setActiveSectionId(section.id);
       try {
@@ -199,18 +199,18 @@ const App: React.FC = () => {
 
   const insertFootnote = () => {
     if (!thesis || !activeSectionId || !editorRef.current) return;
-    
+
     const section = thesis.chapters.flatMap(c => c.sections).find(s => s.id === activeSectionId);
     if (!section) return;
 
     const nextIndex = section.footnotes.length + 1;
     const marker = `[${nextIndex}]`;
-    
+
     const textarea = editorRef.current;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const newContent = section.content.substring(0, start) + marker + section.content.substring(end);
-    
+
     const newFootnote: Footnote = {
       id: crypto.randomUUID(),
       index: nextIndex,
@@ -223,9 +223,9 @@ const App: React.FC = () => {
         ...prev,
         chapters: prev.chapters.map(ch => ({
           ...ch,
-          sections: ch.sections.map(sec => 
-            sec.id === activeSectionId 
-              ? { ...sec, content: newContent, footnotes: [...sec.footnotes, newFootnote] } 
+          sections: ch.sections.map(sec =>
+            sec.id === activeSectionId
+              ? { ...sec, content: newContent, footnotes: [...sec.footnotes, newFootnote] }
               : sec
           )
         }))
@@ -243,9 +243,9 @@ const App: React.FC = () => {
         ...prev,
         chapters: prev.chapters.map(ch => ({
           ...ch,
-          sections: ch.sections.map(sec => 
-            sec.id === sectionId 
-              ? { ...sec, footnotes: sec.footnotes.map(fn => fn.id === footnoteId ? { ...fn, content } : fn) } 
+          sections: ch.sections.map(sec =>
+            sec.id === sectionId
+              ? { ...sec, footnotes: sec.footnotes.map(fn => fn.id === footnoteId ? { ...fn, content } : fn) }
               : sec
           )
         }))
@@ -326,12 +326,12 @@ const App: React.FC = () => {
         <h1>${thesis.title}</h1>
         <p style="text-align: center; font-size: 14pt;">A ${thesis.level} Thesis in ${thesis.field}</p>
         <p style="text-align: center; margin-top: 100pt;">Generated by ScholarFlow AI</p>
-        
+
         <div class="page-break"></div>
-        
+
         <h2>Abstract</h2>
         <div class="abstract">${thesis.abstract}</div>
-        
+
         <div class="page-break"></div>
 
         ${thesis.chapters.map((ch, idx) => `
@@ -352,8 +352,8 @@ const App: React.FC = () => {
 
         <div class="bibliography">
           <h2>Bibliography</h2>
-          ${thesis.bibliography.length > 0 ? 
-            thesis.bibliography.map(cite => `<p>• ${cite.author ? cite.author + '. ' : ''}<i>${cite.title}</i>${cite.date ? ' (' + cite.date + ')' : ''}. ${cite.url !== '#' ? cite.url : ''}</p>`).join('') : 
+          ${thesis.bibliography.length > 0 ?
+            thesis.bibliography.map(cite => `<p>â€¢ ${cite.author ? cite.author + '. ' : ''}<i>${cite.title}</i>${cite.date ? ' (' + cite.date + ')' : ''}. ${cite.url !== '#' ? cite.url : ''}</p>`).join('') :
             '<p>No references recorded.</p>'}
         </div>
       </body>
@@ -388,16 +388,16 @@ const App: React.FC = () => {
         const result = await researchTopic(assistantInput, thesis.language, thesis.level);
         setAssistantResponse(result);
       } else {
-        const instruction = assistantMode === 'EXPAND' 
-          ? `Expand on the following academic concept with more scholarly detail: ${assistantInput}` 
+        const instruction = assistantMode === 'EXPAND'
+          ? `Expand on the following academic concept with more scholarly detail: ${assistantInput}`
           : `Critically analyze this section for academic rigor and logic: ${assistantInput}`;
         const text = await refineContent(activeSection?.content || '', instruction, thesis.language, thesis.level);
         setAssistantResponse({ text: text || 'No response.' });
       }
     } catch (error: any) {
       console.error(error);
-      setError(error?.message?.includes('429') 
-        ? "AI Quota reached. Please try again in a few seconds." 
+      setError(error?.message?.includes('429')
+        ? "AI Quota reached. Please try again in a few seconds."
         : "Assistant failed to process your request.");
     } finally {
       setIsLoading(false);
@@ -413,7 +413,7 @@ const App: React.FC = () => {
               <BookOpen className="w-10 h-10 text-white" />
             </div>
             <h1 className="text-5xl font-bold tracking-tight text-slate-900 mb-3">ScholarFlow</h1>
-            <p className="text-slate-500 text-lg">Architect your thesis with Gemini 3 Pro reasoning.</p>
+            <p className="text-slate-500 text-lg">Architect your thesis with Groq-powered AI.</p>
           </div>
 
           <div className="bg-white p-10 rounded-[40px] border border-slate-100 shadow-2xl space-y-8">
@@ -428,7 +428,7 @@ const App: React.FC = () => {
               <label className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                 <PenTool className="w-4 h-4" /> Research Objective
               </label>
-              <textarea 
+              <textarea
                 placeholder="The Socio-Economic Impact of Remote Work on Urban Planning..."
                 className="w-full px-6 py-5 rounded-2xl border-2 border-slate-50 focus:border-slate-900 bg-slate-50 outline-none transition-all text-xl font-medium min-h-[120px]"
                 value={newMeta.title}
@@ -441,7 +441,7 @@ const App: React.FC = () => {
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <Globe className="w-3 h-3" /> Language
                 </label>
-                <select 
+                <select
                   className="w-full px-4 py-4 rounded-xl border-2 border-slate-50 bg-slate-50 outline-none font-semibold text-slate-700"
                   value={newMeta.language}
                   onChange={(e) => setNewMeta({...newMeta, language: e.target.value})}
@@ -455,7 +455,7 @@ const App: React.FC = () => {
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <GraduationCap className="w-3 h-3" /> Level
                 </label>
-                <select 
+                <select
                   className="w-full px-4 py-4 rounded-xl border-2 border-slate-50 bg-slate-50 outline-none font-semibold text-slate-700"
                   value={newMeta.level}
                   onChange={(e) => setNewMeta({...newMeta, level: e.target.value as AcademicLevel})}
@@ -469,7 +469,7 @@ const App: React.FC = () => {
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <Settings className="w-3 h-3" /> Field
                 </label>
-                <input 
+                <input
                   className="w-full px-4 py-4 rounded-xl border-2 border-slate-50 bg-slate-50 outline-none font-semibold text-slate-700"
                   placeholder="e.g., Sociology"
                   value={newMeta.field}
@@ -478,7 +478,7 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            <button 
+            <button
               onClick={handleCreateThesis}
               disabled={isLoading || !newMeta.title || !newMeta.field}
               className="w-full bg-slate-900 text-white py-6 rounded-2xl text-lg font-bold flex items-center justify-center gap-3 hover:bg-black transition-all transform hover:-translate-y-1 active:translate-y-0 disabled:opacity-50 shadow-xl shadow-slate-200"
@@ -514,15 +514,15 @@ const App: React.FC = () => {
               <Minimize2 className="w-5 h-5" />
             </button>
           </div>
-          
+
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[10px] font-black text-slate-400 uppercase tracking-widest">
               <span>Overall Completion</span>
               <span>{completionStats.percent}%</span>
             </div>
             <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-              <div 
-                className={`h-full bg-blue-600 transition-all duration-1000 ${isBulkGenerating ? 'animate-pulse' : ''}`} 
+              <div
+                className={`h-full bg-blue-600 transition-all duration-1000 ${isBulkGenerating ? 'animate-pulse' : ''}`}
                 style={{ width: `${completionStats.percent}%` }}
               />
             </div>
@@ -531,7 +531,7 @@ const App: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto px-6 py-8 space-y-8 scrollbar-hide">
           <div className="bg-blue-50 p-4 rounded-2xl border border-blue-100 mb-6">
-            <button 
+            <button
               onClick={handleDraftAll}
               disabled={isBulkGenerating || isAutoDrafting !== null}
               className="w-full bg-blue-600 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-all disabled:opacity-50"
@@ -539,7 +539,7 @@ const App: React.FC = () => {
               {isBulkGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-current" />}
               {isBulkGenerating ? 'Writing Thesis...' : 'Autonomous Complete'}
             </button>
-            <p className="text-[10px] text-blue-500 font-bold text-center mt-2 uppercase tracking-tighter">Gemini will write every section</p>
+            <p className="text-[10px] text-blue-500 font-bold text-center mt-2 uppercase tracking-tighter">AI will help draft every section</p>
           </div>
 
           <div className="space-y-6">
@@ -604,7 +604,7 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-4">
-            <button 
+            <button
               onClick={insertFootnote}
               title="Insert Footnote"
               className="bg-slate-50 text-slate-600 p-3 rounded-2xl hover:bg-slate-100 transition-all border border-slate-100 flex items-center gap-2 font-bold text-xs"
@@ -612,14 +612,14 @@ const App: React.FC = () => {
               <List className="w-4 h-4" />
               Add Footnote
             </button>
-            <button 
+            <button
               onClick={exportToDoc}
               className="bg-slate-900 text-white px-6 py-3 rounded-2xl text-sm font-bold shadow-lg shadow-slate-200 hover:bg-black transition-all flex items-center gap-2"
             >
               <Download className="w-4 h-4" />
               Download .doc
             </button>
-            <button 
+            <button
               onClick={() => setIsAssistantOpen(!isAssistantOpen)}
               className={`p-3 rounded-2xl transition-all ${isAssistantOpen ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-400 hover:bg-slate-100'}`}
             >
@@ -666,7 +666,7 @@ const App: React.FC = () => {
                   onChange={(e) => activeSectionId && updateSectionContent(activeSectionId, e.target.value)}
                   spellCheck={false}
                 />
-                
+
                 {activeSection && activeSection.footnotes.length > 0 && (
                   <div className="mt-20 pt-10 border-t border-slate-100 space-y-4">
                     <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-widest mb-4">Section Footnotes</h4>
@@ -723,8 +723,8 @@ const App: React.FC = () => {
                     <div key={fn.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group">
                       <div className="flex justify-between items-center mb-4">
                         <span className="px-3 py-1 bg-slate-900 text-white text-[10px] font-black rounded-full uppercase tracking-widest">Footnote {fn.index}</span>
-                        <button 
-                          onClick={() => deleteFootnote(activeSection.id, fn.id)} 
+                        <button
+                          onClick={() => deleteFootnote(activeSection.id, fn.id)}
                           className="text-slate-300 hover:text-red-500 transition-all"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -747,7 +747,7 @@ const App: React.FC = () => {
                 <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <BookMarked className="w-4 h-4" /> Bibliography
                 </h3>
-                <button 
+                <button
                   onClick={() => setShowAddCitation(!showAddCitation)}
                   className={`p-2 rounded-lg transition-all ${showAddCitation ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
                 >
@@ -761,8 +761,8 @@ const App: React.FC = () => {
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                       <BookOpen className="w-3 h-3" /> Title
                     </label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-100 rounded-lg text-sm outline-none focus:border-slate-900"
                       placeholder="Article or Book Title"
                       value={manualCitation.title}
@@ -774,8 +774,8 @@ const App: React.FC = () => {
                       <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                         <User className="w-3 h-3" /> Author
                       </label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-100 rounded-lg text-sm outline-none focus:border-slate-900"
                         placeholder="John Doe"
                         value={manualCitation.author}
@@ -786,8 +786,8 @@ const App: React.FC = () => {
                       <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                         <Calendar className="w-3 h-3" /> Date
                       </label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-100 rounded-lg text-sm outline-none focus:border-slate-900"
                         placeholder="2024"
                         value={manualCitation.date}
@@ -799,15 +799,15 @@ const App: React.FC = () => {
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                       <LinkIcon className="w-3 h-3" /> URL (Optional)
                     </label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-100 rounded-lg text-sm outline-none focus:border-slate-900"
                       placeholder="https://example.edu"
                       value={manualCitation.url}
                       onChange={(e) => setManualCitation({...manualCitation, url: e.target.value})}
                     />
                   </div>
-                  <button 
+                  <button
                     onClick={handleManualCitationAdd}
                     disabled={!manualCitation.title}
                     className="w-full bg-slate-900 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-black transition-all disabled:opacity-30"
@@ -856,8 +856,8 @@ const App: React.FC = () => {
                 <div className="text-sm text-slate-700 leading-relaxed serif whitespace-pre-wrap mb-8">
                   {assistantResponse.text}
                 </div>
-                
-                <button 
+
+                <button
                   onClick={() => activeSectionId && updateSectionContent(activeSectionId, (activeSection?.content || '') + '\n\n' + assistantResponse.text)}
                   className="w-full py-4 bg-slate-50 hover:bg-slate-100 text-slate-900 rounded-2xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all"
                 >

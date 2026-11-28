@@ -1,6 +1,6 @@
-{
+﻿{
   "name": "ScholarFlow: AI Thesis Architect",
-  "description": "A comprehensive academic writing suite for drafting, researching, and structuring theses across any discipline or language, powered by Gemini 3 Pro with real-time research grounding.",
+  "description": "A comprehensive academic writing suite for drafting, researching, and structuring theses across disciplines and languages, powered by Groq AI.",
   "requestFramePermissions": [
     "geolocation"
   ]
