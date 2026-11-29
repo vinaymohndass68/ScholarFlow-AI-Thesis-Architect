@@ -8,11 +8,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node --watch server/index.js",
-    "server:start": "node server/index.js"
+    "server:start": "node server/index.js",
+    "start": "node server/index.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "groq-sdk": "^1.6.0",
     "lucide-react": "^0.562.0",
     "react": "^19.2.3",

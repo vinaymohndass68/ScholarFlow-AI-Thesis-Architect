@@ -1,6 +1,9 @@
-﻿import express from 'express';
+import express from 'express';
 import dotenv from 'dotenv';
 import Groq from 'groq-sdk';
+import rateLimit from 'express-rate-limit';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 dotenv.config();
 
@@ -9,12 +12,62 @@ const PORT = Number(process.env.PORT || 3001);
 
 app.use(express.json({ limit: '5mb' }));
 
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many AI requests. Please try again after 15 minutes.'
+  }
+});
+
 const groq = process.env.GROQ_API_KEY
   ? new Groq({ apiKey: process.env.GROQ_API_KEY })
   : null;
 
 const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const usageStats = {
+  startedAt: new Date().toISOString(),
+  calls: 0,
+  successfulCalls: 0,
+  failedCalls: 0,
+  rateLimitErrors: 0,
+  promptTokens: 0,
+  completionTokens: 0,
+  totalTokens: 0,
+  lastRequestAt: null,
+  lastError: null
+};
 
+const endpointStats = {
+  outline: { calls: 0, successfulCalls: 0, failedCalls: 0, totalTokens: 0 },
+  draft: { calls: 0, successfulCalls: 0, failedCalls: 0, totalTokens: 0 },
+  research: { calls: 0, successfulCalls: 0, failedCalls: 0, totalTokens: 0 },
+  refine: { calls: 0, successfulCalls: 0, failedCalls: 0, totalTokens: 0 }
+};
+
+const trackedChat = async (endpoint, messages, options = {}) => {
+  const stats = endpointStats[endpoint];
+
+  if (!stats) {
+    throw new Error(`Unknown usage endpoint: ${endpoint}`);
+  }
+
+  stats.calls++;
+
+  try {
+    const completion = await chat(messages, options);
+
+    stats.successfulCalls++;
+    stats.totalTokens += completion.usage?.total_tokens || 0;
+
+    return completion;
+  } catch (error) {
+    stats.failedCalls++;
+    throw error;
+  }
+};
 const validate = (fields, body) => {
   for (const field of fields) {
     if (typeof body[field] !== 'string' || !body[field].trim()) {
@@ -34,43 +87,95 @@ const requireGroq = (req, res, next) => {
 };
 
 const chat = async (messages, options = {}) => {
-  let lastError;
+  usageStats.calls++;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await groq.chat.completions.create({
+      const completion = await groq.chat.completions.create({
         model: MODEL,
         messages,
         ...options
       });
+
+      const usage = completion.usage || {};
+
+      usageStats.successfulCalls++;
+      usageStats.promptTokens += usage.prompt_tokens || 0;
+      usageStats.completionTokens += usage.completion_tokens || 0;
+      usageStats.totalTokens += usage.total_tokens || 0;
+      usageStats.lastRequestAt = new Date().toISOString();
+      usageStats.lastError = null;
+
+      return completion;
+
     } catch (error) {
-      lastError = error;
       const status = error?.status || 0;
 
-      if (status !== 429 && status < 500) throw error;
+      usageStats.lastError = {
+        status,
+        message: error.message || 'Unknown Groq API error',
+        retryAfter: error.headers?.get?.('retry-after') || null,
+        timestamp: new Date().toISOString()
+      };
 
+      // Do not retry rate-limit or other client errors.
+      if (status === 429) {
+        usageStats.failedCalls++;
+        usageStats.rateLimitErrors++;
+        throw error;
+      }
+
+      if (status < 500) {
+        usageStats.failedCalls++;
+        throw error;
+      }
+
+      // Retry temporary server errors.
       if (attempt < 2) {
         await new Promise(resolve =>
           setTimeout(resolve, 1500 * (2 ** attempt))
         );
+      } else {
+        usageStats.failedCalls++;
+        throw error;
       }
     }
   }
-
-  throw lastError;
 };
+
+app.get('/api/usage', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({
+      error: 'Usage monitoring is unavailable in production.'
+    });
+  }
+
+  res.json({
+    service: 'ScholarFlow Groq Usage Monitor',
+    model: MODEL,
+	endpointBreakdown: endpointStats,
+    ...usageStats,
+    tokenBreakdown: {
+      prompt: usageStats.promptTokens,
+      completion: usageStats.completionTokens,
+      total: usageStats.totalTokens
+    },
+    successRate: usageStats.calls > 0
+      ? Number(
+          (usageStats.successfulCalls / usageStats.calls * 100).toFixed(2)
+        )
+      : 0
+  });
+});
 
 app.get('/api/health', (req, res) => {
   res.json({
-    status: 'ok',
-    service: 'ScholarFlow Groq Backend',
-    keyConfigured: Boolean(groq),
-    model: MODEL
+    status: 'ok'
   });
 });
 
 // 1. Generate thesis outline
-app.post('/api/outline', requireGroq, async (req, res) => {
+app.post('/api/outline', aiLimiter, requireGroq, async (req, res) => {
   try {
     const error = validate(
       ['title', 'field', 'language', 'level'],
@@ -80,7 +185,7 @@ app.post('/api/outline', requireGroq, async (req, res) => {
 
     const { title, field, language, level } = req.body;
 
-    const completion = await chat([
+    const completion = await trackedChat('outline', [
       {
         role: 'system',
         content: 'You are an expert academic thesis advisor. Return valid JSON only, with no Markdown fences.'
@@ -123,7 +228,7 @@ Return this exact JSON structure:
 });
 
 // 2. Draft thesis section
-app.post('/api/draft', requireGroq, async (req, res) => {
+app.post('/api/draft', aiLimiter, requireGroq, async (req, res) => {
   try {
     const error = validate(
       [
@@ -148,7 +253,7 @@ app.post('/api/draft', requireGroq, async (req, res) => {
       previousContext = ''
     } = req.body;
 
-    const completion = await chat([
+    const completion = await trackedChat('outline', [
       {
         role: 'system',
         content: 'You are an expert academic writer. Produce original, coherent, critically analytical academic prose. Never invent citations, quotations, statistics, or references. Clearly identify claims requiring verification.'
@@ -184,8 +289,9 @@ Write a comprehensive academic draft of at least 600 words, with appropriate the
   }
 });
 
-// 3. Research topic
-app.post('/api/research', requireGroq, async (req, res) => {
+
+// 3. Research topic with live web search and sources
+app.post('/api/research', aiLimiter, requireGroq, async (req, res) => {
   try {
     const error = validate(
       ['query', 'language', 'level'],
@@ -195,25 +301,93 @@ app.post('/api/research', requireGroq, async (req, res) => {
 
     const { query, language, level } = req.body;
 
-    const completion = await chat([
+    const completion = await trackedChat('outline', [
       {
         role: 'system',
-        content: 'You are a scholarly research assistant. Provide balanced academic summaries. Do not invent sources, URLs, authors, publication dates, or citations. Clearly distinguish established findings from uncertainty.'
+        content: `You are a scholarly research assistant with access to live web search.
+
+Research the topic using credible and relevant sources, prioritising:
+- Peer-reviewed academic publications
+- University and research institution websites
+- Government and international organisation reports
+- Reputable journals and established publications
+
+Provide balanced academic analysis. Do not invent sources, URLs, authors, publication dates, statistics, or citations.
+
+Use numbered in-text citations such as [1], [2] for factual claims whenever supported by the retrieved sources. Clearly distinguish established findings from uncertainty.`
       },
       {
         role: 'user',
-        content: `Provide a scholarly research overview of: "${query}". Academic level: ${level}. Language: ${language}.
+        content: `Research the following topic: "${query}".
 
-Cover key concepts, major debates, relevant theoretical perspectives, research gaps and possible directions for further study. Identify important claims that need verification.`
+Academic level: ${level}
+Required language: ${language}
+
+Provide a scholarly research overview covering:
+1. Introduction and key concepts
+2. Major theories and theoretical perspectives
+3. Recent developments and findings
+4. Major academic debates
+5. Research gaps
+6. Possible directions for further study
+
+Use live web search to find relevant sources.`
       }
     ], {
       temperature: 0.3,
-      max_completion_tokens: 5000
+      max_completion_tokens: 5000,
+      tools: [{ type: 'browser_search' }]
     });
 
+    const message = completion.choices[0]?.message;
+    const text = message?.content || '';
+
+    // Collect sources returned by Groq's browser search
+    const executedTools = message?.executed_tools || [];
+
+    const rawSources = executedTools.flatMap(tool => [
+      ...(tool.search_results?.results || []),
+      ...(tool.browser_results || [])
+    ]);
+
+    // Validate URLs and remove duplicate sources
+    const seenUrls = new Set();
+
+    const sources = rawSources
+      .filter(item => {
+        if (!item.url) return false;
+
+        try {
+          const url = new URL(item.url);
+
+          if (!['http:', 'https:'].includes(url.protocol)) {
+            return false;
+          }
+
+          if (seenUrls.has(url.href)) return false;
+
+          seenUrls.add(url.href);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .map(item => ({
+        title: item.title?.trim() || item.url,
+        uri: item.url,
+        snippet: (item.content || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 500)
+      }));
+
+    console.log(
+      `Research completed. Sources found: ${sources.length}`
+    );
+
     res.json({
-      text: completion.choices[0]?.message?.content || '',
-      sources: []
+      text,
+      sources
     });
   } catch (error) {
     console.error('Research error:', error);
@@ -223,8 +397,9 @@ Cover key concepts, major debates, relevant theoretical perspectives, research g
   }
 });
 
+
 // 4. Refine academic content
-app.post('/api/refine', requireGroq, async (req, res) => {
+app.post('/api/refine', aiLimiter, requireGroq, async (req, res) => {
   try {
     const error = validate(
       ['content', 'instruction', 'language', 'level'],
@@ -234,7 +409,7 @@ app.post('/api/refine', requireGroq, async (req, res) => {
 
     const { content, instruction, language, level } = req.body;
 
-    const completion = await chat([
+    const completion = await trackedChat('outline', [
       {
         role: 'system',
         content: 'You are an expert academic editor. Preserve the original meaning and factual claims. Improve scholarly clarity, coherence, grammar and academic tone. Do not fabricate citations or facts.'
@@ -268,6 +443,19 @@ Return only the revised academic text.`
   }
 });
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const distPath = path.resolve(__dirname, '..', 'dist');
+
+app.use(express.static(distPath));
+
+app.get(/.*/, (req, res, next) => {
+  if (req.path.startsWith('/api/')) {
+    return next();
+  }
+
+  res.sendFile(path.join(distPath, 'index.html'));
+});
 app.use((err, req, res, next) => {
   console.error('Backend error:', err);
   res.status(err.status || 500).json({

@@ -1,7 +1,7 @@
-﻿
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  BookOpen, PenTool, Search, Settings, Plus, Save, Sparkles,
+  BookOpen, PenTool, Search, Settings, Activity, Plus, Save, Sparkles,
   CheckCircle2, Circle, Menu, X, ArrowRight, Eye, EyeOff,
   GraduationCap, Globe, BookMarked, Trash2, FileJson,
   Maximize2, Minimize2, ChevronDown, ChevronUp, Wand2, Loader2, Play, Download, Zap, Clock, Link as LinkIcon, User, Calendar, List, AlertCircle
@@ -26,6 +26,10 @@ const App: React.FC = () => {
   const [assistantResponse, setAssistantResponse] = useState<{ text: string; sources?: ResearchSource[] } | null>(null);
   const [showWizard, setShowWizard] = useState(!thesis);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [showUsageMonitor, setShowUsageMonitor] = useState(false);
+  const [usageData, setUsageData] = useState<any>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
 
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
@@ -72,6 +76,47 @@ const App: React.FC = () => {
     }
   }, [thesis]);
 
+  useEffect(() => {
+    if (!showUsageMonitor) return;
+
+    let isMounted = true;
+
+    const fetchUsage = async () => {
+      try {
+        setUsageLoading(true);
+
+        const response = await fetch('/api/usage');
+
+        if (!response.ok) {
+          throw new Error(`Usage API returned ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (isMounted) {
+          setUsageData(data);
+          setUsageError(null);
+        }
+      } catch (err: any) {
+        if (isMounted) {
+          setUsageError(err.message || 'Unable to load usage data');
+        }
+      } finally {
+        if (isMounted) {
+          setUsageLoading(false);
+        }
+      }
+    };
+
+    fetchUsage();
+
+    const interval = setInterval(fetchUsage, 30000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [showUsageMonitor]);
   const activeSection = useMemo(() =>
     thesis?.chapters.flatMap(c => c.sections).find(s => s.id === activeSectionId)
   , [thesis, activeSectionId]);
@@ -552,7 +597,7 @@ const App: React.FC = () => {
                   {chapter.sections.map((section) => (
                     <button
                       key={section.id}
-                      onClick={() => { setActiveSectionId(section.id); setError(null); }}
+                      onClick={() => { setShowUsageMonitor(false); setActiveSectionId(section.id); setError(null); }}
                       className={`w-full group text-left px-4 py-3 rounded-xl text-sm transition-all flex items-center justify-between ${activeSectionId === section.id ? 'bg-slate-900 text-white shadow-lg shadow-slate-200 font-medium' : 'text-slate-600 hover:bg-slate-50'}`}
                     >
                       <div className="flex items-center gap-3 truncate">
@@ -573,8 +618,15 @@ const App: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-6 border-t border-slate-100 flex items-center justify-between text-slate-400">
-          <button onClick={() => setShowWizard(true)} className="hover:text-slate-900 flex items-center gap-2 text-xs font-bold uppercase tracking-widest">
+        <div className="p-6 border-t border-slate-100 flex flex-col gap-3 text-slate-400">
+          {import.meta.env.DEV && (
+            <button
+              onClick={() => setShowUsageMonitor(true)}
+              className={`w-full flex items-center gap-2 px-3 py-3 rounded-xl text-xs font-bold uppercase tracking-widest transition-all ${showUsageMonitor ? 'bg-slate-900 text-white' : 'hover:bg-slate-50 hover:text-slate-900'}`}
+            >
+              <Activity className="w-4 h-4" /> Usage Monitor
+            </button>
+          )}          <button onClick={() => setShowWizard(true)} className="hover:text-slate-900 flex items-center gap-2 text-xs font-bold uppercase tracking-widest">
             <Plus className="w-4 h-4" /> New Project
           </button>
         </div>
@@ -590,7 +642,8 @@ const App: React.FC = () => {
               </button>
             )}
             <div>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">{activeSection?.title || 'Untitled Section'}</h2>
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">{showUsageMonitor ? 'Groq Usage Monitor' : activeSection?.title || 'Untitled Section'}</h2>
+              {!showUsageMonitor && (
               <div className="flex items-center gap-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
                 <span className="flex items-center gap-1"><PenTool className="w-3 h-3" /> {completionStats.words} Words Total</span>
                 <span className="h-1 w-1 rounded-full bg-slate-200" />
@@ -600,10 +653,13 @@ const App: React.FC = () => {
                 <span className="h-1 w-1 rounded-full bg-slate-200" />
                 <span className="flex items-center gap-1"><Globe className="w-3 h-3" /> {thesis?.language}</span>
               </div>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-4">
+            {!showUsageMonitor && (
+              <>
             <button
               onClick={insertFootnote}
               title="Insert Footnote"
@@ -619,6 +675,8 @@ const App: React.FC = () => {
               <Download className="w-4 h-4" />
               Download .doc
             </button>
+              </>
+            )}
             <button
               onClick={() => setIsAssistantOpen(!isAssistantOpen)}
               className={`p-3 rounded-2xl transition-all ${isAssistantOpen ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-400 hover:bg-slate-100'}`}
@@ -641,7 +699,35 @@ const App: React.FC = () => {
         )}
 
         <div className="flex-1 overflow-y-auto scrollbar-hide">
-          <div className="max-w-3xl mx-auto py-24 px-10">
+          {showUsageMonitor ? (
+            <div className="p-8 lg:p-10 space-y-8">
+              <h2 className="text-2xl font-bold text-slate-900">Groq Usage Monitor</h2>
+              <p className="text-sm text-slate-500">Live API activity · Auto-refresh every 30 seconds</p>
+              {usageError && <p className="text-sm text-red-600">{usageError}</p>}
+              {usageLoading && !usageData && <p className="text-sm text-slate-500">Loading usage statistics...</p>}
+              {usageData && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    <div className="bg-white border border-slate-200 rounded-2xl p-6"><p className="text-xs text-slate-400">Total API Calls</p><p className="text-3xl font-bold mt-3">{usageData.calls ?? 0}</p></div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-6"><p className="text-xs text-slate-400">Total Tokens</p><p className="text-3xl font-bold mt-3">{(usageData.totalTokens ?? 0).toLocaleString()}</p></div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-6"><p className="text-xs text-slate-400">Success Rate</p><p className="text-3xl font-bold mt-3">{usageData.successRate ?? 0}%</p></div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-6"><p className="text-xs text-slate-400">Rate Limit Errors</p><p className="text-3xl font-bold mt-3">{usageData.rateLimitErrors ?? 0}</p></div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-2xl p-6">
+                    <h3 className="font-bold text-lg mb-5">Feature Breakdown</h3>
+                    <div className="space-y-4">
+                      {(['outline', 'draft', 'research', 'refine'] as const).map((feature) => {
+                        const stats = usageData.endpointBreakdown?.[feature] || {};
+                        return <div key={feature} className="flex justify-between border-b border-slate-100 pb-3"><span className="font-semibold capitalize">{feature}</span><span className="text-sm text-slate-500">{stats.calls ?? 0} calls · {(stats.totalTokens ?? 0).toLocaleString()} tokens</span></div>;
+                      })}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-400">Runtime counters reset when the backend restarts; these are not account-wide Groq billing totals.</p>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="max-w-3xl mx-auto py-24 px-10">
             {isAutoDrafting === activeSectionId ? (
               <div className="w-full space-y-8 animate-pulse">
                 <div className="h-8 bg-slate-100 rounded-lg w-3/4"></div>
@@ -681,6 +767,7 @@ const App: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       </main>
 
@@ -856,6 +943,41 @@ const App: React.FC = () => {
                 <div className="text-sm text-slate-700 leading-relaxed serif whitespace-pre-wrap mb-8">
                   {assistantResponse.text}
                 </div>
+{assistantResponse.sources && assistantResponse.sources.length > 0 && (
+  <div className="border-t border-slate-100 pt-5 mb-8">
+    <h4 className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4">
+      Research Sources ({assistantResponse.sources.length})
+    </h4>
+
+    <ul className="space-y-4">
+      {assistantResponse.sources.slice(0, 10).map((source, index) => (
+        <li key={`${source.uri}-${index}`} className="text-sm">
+          <a
+            href={source.uri}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-blue-700 hover:underline break-words"
+          >
+            {index + 1}. {source.title}
+          </a>
+
+          {source.snippet && (
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              {source.snippet}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+
+    {assistantResponse.sources.length > 10 && (
+      <p className="mt-4 text-xs text-slate-400">
+        Showing 10 of {assistantResponse.sources.length} sources.
+      </p>
+    )}
+  </div>
+)}
+
 
                 <button
                   onClick={() => activeSectionId && updateSectionContent(activeSectionId, (activeSection?.content || '') + '\n\n' + assistantResponse.text)}
